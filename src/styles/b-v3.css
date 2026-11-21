@@ -208,6 +208,9 @@ body.variant-b { display:block }
 
 /* Motion: the footer button pauses everything; the system setting removes it */
 body.motion-paused :is(.v3-frog-art,.v3-caustics,.v3-pad,.v3-ring,.v3-fly)::before, body.motion-paused :is(.v3-frog-art,.v3-caustics,.v3-pad,.v3-ring,.v3-fly)::after, body.motion-paused :is(.v3-frog-art,.v3-caustics,.v3-pad,.v3-ring) { animation-play-state:paused }
+/* Stop motion pauses every animation (site.css). The tongue opens with an animation that fills backwards, so a paused
+   one stays on its first frame (transparent, 5 % high) and hides the flies. Without motion it simply appears, as on A. */
+body.motion-paused .v3-tongue { animation:none }
 @media (prefers-reduced-motion:reduce) { .v3-frog-art,.v3-caustics,.v3-pad,.v3-ring,.v3-tongue,.v3-fly::before,.v3-fly::after { animation:none } .v3-press,.v3-fly,.v3-menu h2,.hm-tile a { transition:none } }
 
 /* Tablet */

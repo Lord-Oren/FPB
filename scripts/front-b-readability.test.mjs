@@ -19,3 +19,7 @@ test('Recent cards: the B grid owns the tiles and the caption is never cut off',
   assert.match(tablet, /aspect-ratio:4 \/ 3/); assert.match(tablet, /aspect-ratio:16 \/ 9/);
   assert.doesNotMatch(css.match(/\.hm-mosaic:not\(\.hm-ribbit-grid\)[^{]*\{[^}]*\}/g).join(''), /hm-ribbit-grid \.hm-tile img/, 'Ribbit squares keep their own size');
 });
+
+test('Stop motion never leaves the B tongue frozen on its first frame', () => {
+  assert.match(css, /body\.motion-paused \.v3-tongue \{ animation:none \}/);
+});
