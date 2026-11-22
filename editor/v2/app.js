@@ -132,7 +132,7 @@ async function busy(control, work, waitText = '') {
   const steps = waitText && typeof waitText === 'object' ? progressCard.start(waitText) : null;
   if (waitText && !steps) toast(waitText, { stay: true });
   try { return await work(steps); }
-  catch (error) { const text = error.message || 'The server could not do that. Please try again.'; if (steps) steps.fail(text); else toast(text, { stay: Boolean(error.unknown) }); return undefined; }
+  catch (error) { const text = error.message || 'The server could not do that. Please try again.'; if (steps) steps.fail(text); else toast(text, { stay: Boolean(error.unknown) }); if (error.signin) signInPanel(error.signin, Boolean(error.unknown)); return undefined; }
   finally {
     steps?.settle();
     lock.active = false;
@@ -296,6 +296,21 @@ const UNKNOWN = {
   file: 'Pond Desk lost the server’s answer, so the result is unknown: the file may have been added. Reload this screen and look at the files before adding it again.',
   save: 'Pond Desk lost the server’s answer, so the result is unknown: your change may have been saved. Copy what you need, then reload this screen to check before saving again.',
 };
+// Sign-in (Cloudflare Access, then Pond Desk's own session). Every request says it comes from the page
+// (X-Requested-With): when the Access sign-in has expired, Access then answers 401 instead of a redirect to its
+// login page, which the browser cannot follow from a script and used to end as "connection lost" or "result unknown".
+// A request stopped by Access never reached the server, so nothing was saved: what was typed stays on the page.
+const FROM_PAGE = { 'X-Requested-With': 'XMLHttpRequest' };
+const SIGNED_OUT = /session has expired|Sign in to access Pond Desk/;
+function signInLost(status, wwwAuthenticate, text) {
+  if (status !== 401 && status !== 403) return '';
+  if (/Cloudflare-Access/i.test(wwwAuthenticate || '')) return 'access';
+  const message = readJson(text)?.message;
+  return typeof message === 'string' && SIGNED_OUT.test(message) ? 'desk' : '';
+}
+function signInError(kind) {
+  return Object.assign(new Error('Your sign-in has expired, so this was not saved. What you typed is still on this page: sign in again, then try once more.'), { status: 401, signin: kind, code: 'signin', diagnostics: [] });
+}
 const unknownKind = path => /\/(publish|restore)$/.test(path) ? 'publish' : /^\/(files|media)$/.test(path) ? 'file' : 'save';
 function uncertain(path, extra = '') {
   progressCard.uncertain();
@@ -343,12 +358,14 @@ function settleAnswer(method, path, status, text) {
 async function call(method, path, body, { prefer = '' } = {}) {
   let response, text;
   try {
-    response = await fetch(API + path, { method, headers: { 'X-Editor-Token': state.token, ...(body ? { 'Content-Type': 'application/json' } : {}), ...(prefer ? { Prefer: prefer } : {}) }, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+    response = await fetch(API + path, { method, headers: { ...FROM_PAGE, 'X-Editor-Token': state.token, ...(body ? { 'Content-Type': 'application/json' } : {}), ...(prefer ? { Prefer: prefer } : {}) }, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
     text = await response.text();
   } catch {
     if (method !== 'GET') throw uncertain(path);
     throw Object.assign(new Error('The connection was lost before the server answered. Check your connection, then try again.'), { status: 0, diagnostics: [] });
   }
+  const lost = signInLost(response.status, response.headers?.get?.('www-authenticate'), text);
+  if (lost) throw signInError(lost);
   if (prefer && response.status === 202) return { [ACCEPTED]: readJson(text) };
   return settleAnswer(method, path, response.status, text);
 }
@@ -358,12 +375,13 @@ function upload(path, body, steps, { prefer = '' } = {}) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open('POST', API + path); request.withCredentials = true;
+    request.setRequestHeader('X-Requested-With', FROM_PAGE['X-Requested-With']);
     request.setRequestHeader('X-Editor-Token', state.token); request.setRequestHeader('Content-Type', 'application/json');
     if (prefer) request.setRequestHeader('Prefer', prefer);
     request.upload.onprogress = event => { if (event.lengthComputable) steps?.measure(event.loaded, event.total); };
     request.upload.onload = () => steps?.step(2);
     request.onerror = request.onabort = request.ontimeout = () => reject(uncertain(path));
-    request.onload = () => { try { resolve(prefer && request.status === 202 ? { [ACCEPTED]: readJson(request.responseText) } : settleAnswer('POST', path, request.status, request.responseText)); } catch (error) { reject(error); } };
+    request.onload = () => { try { const lost = signInLost(request.status, request.getResponseHeader?.('www-authenticate'), request.responseText); if (lost) throw signInError(lost); resolve(prefer && request.status === 202 ? { [ACCEPTED]: readJson(request.responseText) } : settleAnswer('POST', path, request.status, request.responseText)); } catch (error) { reject(error); } };
     request.send(JSON.stringify(body));
   });
 }
@@ -381,10 +399,11 @@ async function followJob(path, accepted, steps) {
   for (let poll = 0, cuts = 0; ; poll++) {
     await pause(poll < POLL_FAST_COUNT ? POLL_FAST : POLL_SLOW);
     let response, text;
-    try { response = await fetch(`${API}/jobs/${id}`, { headers: { 'X-Editor-Token': state.token }, credentials: 'same-origin' }); text = await response.text(); }
+    try { response = await fetch(`${API}/jobs/${id}`, { headers: { ...FROM_PAGE, 'X-Editor-Token': state.token }, credentials: 'same-origin' }); text = await response.text(); }
     catch { if (++cuts < POLL_CUTS) continue; throw uncertain(path); }
     cuts = 0;
-    if (response.status === 401 || response.status === 403) throw uncertain(path, ' Your sign-in may have expired: reload the page to sign in again.');
+    const lost = signInLost(response.status, response.headers?.get?.('www-authenticate'), text);
+    if (lost || response.status === 401 || response.status === 403) throw Object.assign(uncertain(path, ' Your sign-in has expired: sign in again, then check.'), { signin: lost || 'access' });
     const job = response.ok ? readJson(text) : undefined;
     if (!job || typeof job !== 'object' || !['running', 'done', 'failed'].includes(job.state) || !Array.isArray(job.steps)) throw uncertain(path);
     steps?.server(job.steps);
@@ -407,6 +426,32 @@ async function trackUpload(path, body, steps) {
   return answer && typeof answer === 'object' && ACCEPTED in answer ? followJob(path, answer[ACCEPTED], steps) : answer;
 }
 // api:end
+// Sign in again without leaving the page: the sign-in opens in a new tab (Cloudflare sends a new code there),
+// and this tab keeps the form as it is. "Continue" checks the sign-in; if Pond Desk's own session had also
+// expired, it takes the new one. Then the person repeats the last step themselves; nothing is resent on its own.
+function signInPanel(_kind, unknown = false) {
+  const box = $('#signin') || h('section', { class: 'signin', id: 'signin', role: 'alertdialog', 'aria-labelledby': 'signin-title', 'aria-describedby': 'signin-text' });
+  const note = h('p', { class: 'signin-note', role: 'status' });
+  const open = h('button', { class: 'btn main', type: 'button', onclick: () => { window.open(location.origin + '/v2/', '_blank'); note.textContent = 'In the new tab: enter your email, then the code you just received (it only works for a few minutes). Then come back to this tab.'; } }, 'Sign in again (new tab)');
+  const done = h('button', { class: 'btn soft', type: 'button', onclick: async () => {
+    done.disabled = true; note.textContent = 'Checking…';
+    let session = null;
+    try { const response = await fetch(API + '/session', { headers: FROM_PAGE, credentials: 'same-origin' }); if (response.ok) session = readJson(await response.text()); } catch { session = null; }
+    done.disabled = false;
+    if (!session || typeof session.token !== 'string') { note.textContent = 'You are not signed in yet. Finish signing in in the other tab, then press Continue again.'; return; }
+    if (state.me && session.user?.email !== state.me) { note.textContent = 'Sign in with the same email you used in this tab, then continue.'; return; }
+    state.token = session.token;
+    box.hidden = true; toast(unknown ? 'Signed in again ✓ The previous result is still unknown. Check the site and its history before trying again.' : 'Signed in again ✓ Your changes are still here: try your last step once more.', { stay: unknown });
+  } }, 'I’m signed in — continue');
+  box.replaceChildren(h('div', { class: 'panel' },
+    h('h2', { id: 'signin-title', text: 'Please sign in again' }),
+    h('p', { id: 'signin-text', text: 'Your sign-in has expired. Keep this tab open: what you typed is still here. Sign in again in a new tab, then come back and continue.' }),
+    note, h('div', { class: 'bar-inline' }, open, done)));
+  if (!box.isConnected) document.body.append(box);
+  box.hidden = false; open.focus();
+}
+// Reloading or closing the tab with unsaved changes asks first (the browser shows its own question).
+addEventListener('beforeunload', event => { if (state.dirty) { event.preventDefault(); event.returnValue = ''; } });
 // AUD-C07: when the server does not answer (restart, deployment), say so and retry every 10 seconds. Never show invented content.
 const RETRY_SECONDS = 10;
 function waitingScreen(status) {
@@ -425,7 +470,7 @@ function waitingScreen(status) {
 async function start() {
   let session = null, status = 0;
   if (location.protocol !== 'file:') {
-    try { const response = await fetch(API + '/session', { credentials: 'same-origin' }); status = response.status; if (response.ok) session = await response.json(); }
+    try { const response = await fetch(API + '/session', { headers: FROM_PAGE, credentials: 'same-origin' }); status = response.status; if (response.ok) session = await response.json(); }
     catch { status = 0; }
   }
   if (session) {
@@ -552,7 +597,7 @@ async function openSection(slug) {
   const [items, intros] = await Promise.all([call('GET', `/items?section=${slug}`), call('GET', '/pages/intros').catch(() => ({ fields: {} }))]);
   const intro = h('textarea', { class: 'text', id: 'intro', maxlength: '240', rows: '2' }); intro.value = intros.fields?.[slug] || '';
   const saveIntro = h('button', { class: 'btn soft', type: 'button', onclick: writer(async (event, steps) => {
-    try { const fields = { ...(intros.fields || {}), [slug]: intro.value.trim() }; const saved = await call('PUT', '/pages/intros', { revision: intros.revision, fields }); intros.revision = saved.revision; intros.fields = fields; steps?.step(1); await track('/pages/intros/publish', {}, steps); steps ? steps.finish('Line published ✓') : toast('Line published ✓'); } catch (error) { toast(error.message); }
+    try { const fields = { ...(intros.fields || {}), [slug]: intro.value.trim() }; const saved = await call('PUT', '/pages/intros', { revision: intros.revision, fields }); intros.revision = saved.revision; intros.fields = fields; steps?.step(1); await track('/pages/intros/publish', {}, steps); steps ? steps.finish('Line published ✓') : toast('Line published ✓'); } catch (error) { if (error.signin) throw error; toast(error.message); }
   }, PLAN.publish) }, 'Publish the line');
   const grid = h('div', { class: 'items' }, h('button', { class: 'add', type: 'button', onclick: () => openItem(null) }, h('div', {}, h('span', { 'aria-hidden': 'true' }, '+'), `Add a ${NOUN[section.kind]}`)),
     ...items.map(item => h('button', { class: 'item', type: 'button', onclick: () => openItem(item.id) },
@@ -702,7 +747,7 @@ function rowsControl(spec, value, id, media = {}) {
       h('button', { class: 'x', type: 'button', 'aria-label': 'Remove this row', onclick: () => { row.remove(); state.dirty = true; plus.hidden = false; } }, '×'));
     row.photo = photo; rows.append(row); plus.hidden = rows.children.length >= spec.limit;
   };
-  const plus = h('button', { class: 'plus', type: 'button', onclick: () => { addRow(); state.dirty = true; rows.lastChild.querySelector('input').focus(); } }, `+ ${spec.add}`);
+  const plus = h('button', { class: 'plus', type: 'button', onclick: () => { addRow(); state.dirty = true; rows.lastChild.querySelector('[data-col]').focus(); } }, `+ ${spec.add}`);
   (value || []).forEach(addRow);
   const box = h('div', {}, rows, plus);
   box.read = () => [...rows.children].map(row => { const values = Object.fromEntries([...row.querySelectorAll('[data-col]')].map(input => [input.dataset.col, input.value.trim()])); return Object.values(values).some(Boolean) ? (row.photo ? { ...values, photo: row.photo.read(values.name) } : values) : null; }).filter(Boolean);
@@ -770,6 +815,7 @@ async function openItem(id) {
       else said('Saved ✓ Not on the site yet.');
       if (still()) { state.dirty = false; openSection(section.slug).then(() => openItem(item.id)); }
     } catch (error) {
+      if (error.signin) throw error;
       if (error.status === 409) toast('Someone else edited this at the same time. Copy your text, then reopen it.');
       else { const problems = serverProblems(error, specs); if (problems.length) showProblems(form, problems); else toast(error.message); }
     }
@@ -798,7 +844,7 @@ async function openPage(slug) {
     const fields = readForm(form, page.fields); const problems = check(form, page.fields, fields); showProblems(form, problems); if (problems.length) return;
     const still = screenMark();
     try { const saved = await call('PUT', `/pages/${slug}`, { revision: data.revision, fields }); data.revision = saved.revision; steps?.step(1); const result = await track(`/pages/${slug}/publish`, {}, steps); if (still()) state.dirty = false; const text = result.message || 'Published ✓ Live on the site in a minute or two.'; if (steps) steps.finish(text); else toast(text); }
-    catch (error) { const problems = serverProblems(error, page.fields); if (problems.length) showProblems(form, problems); else toast(error.message); }
+    catch (error) { if (error.signin) throw error; const problems = serverProblems(error, page.fields); if (problems.length) showProblems(form, problems); else toast(error.message); }
   };
   main(topBar({ title: page.title, small: page.small, actions: [viewOnSite(slug)] }),
     h('div', { class: 'body' }, form, h('div', { class: 'bar' }, h('button', { class: 'btn main', type: 'button', onclick: writer(publish, PLAN.publish) }, 'Publish to the site'))));
@@ -859,6 +905,7 @@ async function openWording() {
     const still = screenMark();
     try { const saved = await call('PUT', '/pages/wording', { revision: data.revision, fields: values() }); data.revision = saved.revision; if (still()) state.dirty = false; return true; }
     catch (error) {
+      if (error.signin) throw error;
       const found = serverProblems(error, keys.map(name => ({ name, label: name })));
       if (found.length) showProblems(form, found);
       else toast(error.status === 409 ? 'Someone changed these texts in another window. Your changes are still here: copy what you need, then reload this screen.' : error.message);
@@ -871,7 +918,7 @@ async function openWording() {
     if (!await save()) return;
     steps?.step(1);
     try { const result = await track('/pages/wording/publish', {}, steps); said(steps, result?.message || 'Published ✓ Live on the site in a minute or two.'); await refreshLive(); }
-    catch (error) { toast(error.status === 409 ? 'Someone changed these texts in another window. Your changes are saved; reload this screen before publishing.' : error.message); }
+    catch (error) { if (error.signin) throw error; toast(error.status === 409 ? 'Someone changed these texts in another window. Your changes are saved; reload this screen before publishing.' : error.message); }
   };
   main(topBar({ title: 'Site wording', small: 'Buttons, labels and short messages on every page', actions: [viewOnSite('home')] }),
     h('div', { class: 'body' }, form, h('div', { class: 'bar' },
@@ -944,7 +991,7 @@ async function openConversation(id, box, quiet = false, force = false) {
     const value = text.value.trim(); if (!value) { text.focus(); return; }
     const still = screenMark();
     try { const result = await call('POST', `/conversations/${id}/replies`, { text: value }); text.value = ''; toast(result?.status === 'simulated' || state.mail === 'simulated' ? 'Reply saved ✓ (test version: no email sent)' : 'Reply sent by email ✓'); if (still()) openConversation(id, box, false, true); }
-    catch (error) { if (error.status === 409 && /simulation/i.test(error.message)) { text.value = ''; toast('Reply saved ✓ (test version: no email sent)'); if (still()) openConversation(id, box, false, true); } else toast(error.message); }
+    catch (error) { if (error.signin) throw error; if (error.status === 409 && /simulation/i.test(error.message)) { text.value = ''; toast('Reply saved ✓ (test version: no email sent)'); if (still()) openConversation(id, box, false, true); } else toast(error.message); }
   };
   const sendButton = h('button', { class: 'send', type: 'button', 'aria-label': state.mail === 'simulated' ? 'Save the reply (test version)' : 'Send the reply by email', onclick: () => busy(sendButton, send) }, '➤');
   text.addEventListener('keydown', event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) busy(sendButton, send); });

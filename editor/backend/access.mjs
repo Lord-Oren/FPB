@@ -8,6 +8,6 @@ export function accessVerifier({issuer,audience,emails,keySet}) {
   if(typeof token!=='string'||token.length>16384)throw Error('Access token required.');
   const {payload}=await jwtVerify(token,keys,{issuer,audience,algorithms:['RS256'],requiredClaims:['exp','iat','sub','email'],clockTolerance:5});
   const email=String(payload.email).toLowerCase();if(!allowed.has(email)||payload.type==='service')throw Error('Tester not authorized.');
-  return {email,subject:payload.sub};
+  return {email,subject:payload.sub,signedInUntil:new Date(payload.exp*1000).toISOString()};
  };
 }

@@ -2,7 +2,7 @@
 
 The Frog Pond Boys website and Pond Desk, the private content editor. Version A is the pixel presentation on frogpondboys.com. Version B is the modern presentation on b.frogpondboys.com. Both use the same published content and the same private Pond Desk at desk.frogpondboys.com.
 
-Version 0.24.2 fixes version B's Recent captions and team readability on the home and About pages, in both Standard and Cream. Long captions remain fully visible on phones, tablets and desktop. Version A and the shared Pond Desk are unchanged. The original website is preserved on [`archive/original-site`](https://github.com/Lord-Oren/FPB/tree/archive/original-site). A push to main can deploy the application; publish only after the owner approves the reviewed release. See [release notes](docs/RELEASE-0.24.2.md).
+Version 0.25.0 repairs expired-session recovery in Pond Desk and keeps version B's frog menus usable after Stop motion. Reconnect in a new tab, return to the existing edit and continue without losing the form. Both designs use the same team content and photos. Version A's rendered pages are unchanged. The original website is preserved on [`archive/original-site`](https://github.com/Lord-Oren/FPB/tree/archive/original-site). A push to main can deploy the application; publish only after the owner approves the reviewed release. See [release notes](docs/RELEASE-0.25.0.md) and the [sign-in contract](docs/DESK-SIGN-IN.md).
 
 ## Local development
 

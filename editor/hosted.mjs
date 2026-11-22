@@ -14,6 +14,7 @@ import {formSecurity,sameSecret} from './backend/form-security.mjs';
 import {mailTransport} from './backend/mail.mjs';
 import {createV2} from './backend/api.mjs';
 import {buildRelease} from './backend/publisher.mjs';
+import {deskEntry} from '../hosting/desk-entry.mjs';
 import {deploymentConfig,publicationVariants} from '../hosting/config.mjs';
 const favicon=await readFile(new URL('../hosting/favicon.ico',import.meta.url));
 const safeHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Strict-Transport-Security':'max-age=31536000'};
@@ -39,6 +40,7 @@ export async function createHosted({root=fileURLToPath(new URL('../',import.meta
    if(publicSite&&variant==='b'&&!publicB)return reply(res,404,'Page not found.');
    const publicRequest=publicSite&&(variant==='a'||(publicB&&variant==='b'));
    const incomingPath=new URL(req.url,'https://'+host).pathname;
+   if(publicRequest&&variant==='a'&&deskEntry(req,res,incomingPath,hosts.desk))return;
    const publicForm=publicRequest&&variant==='a'&&req.method==='POST'&&['/api/v2/forms/contact','/api/v2/forms/join'].includes(incomingPath)&&forms.enabled;
    const inbound=publicRequest&&variant==='a'&&req.method==='POST'&&incomingPath==='/api/v2/mail/inbound'&&inboundSecret.length>=32&&mail.mode==='resend';
    if(publicRequest&&!publicForm&&!inbound&&(!['GET','HEAD'].includes(req.method)||req.url.startsWith('/api/')))return reply(res,404,'This action is not available.');
