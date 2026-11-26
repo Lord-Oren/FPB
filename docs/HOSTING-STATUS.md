@@ -1,3 +1,13 @@
+# Hosting status - November 26, 2026, 0.26.0 local preparation
+
+Version 0.26.0 is prepared locally. No push, deployment, DNS change, account, payment or access-policy update is included. The last verified deployment receipt records 7439d6d / 0.25.0. On November 26, the existing Cloudflare login page was checked at 390 and 1440 px: the studio badge, Pond Desk name and seven-day instructions load correctly. No login code was requested or submitted.
+
+The new /desk welcome page and sign-in reminder were tested locally against the hosted application in a 512 MiB / 0.5 CPU container. A simulated injected analytics script is blocked by the strict page policy without breaking the page. This is not a claim that the new page has already been tested through the live Cloudflare proxy.
+
+Deployment requires fresh written approval for this release and a new encrypted backup restored and compared before the push. The live /desk page, real signed-in expiry and preserved data must then be checked. Contact and Join forms and email notifications remain disabled. The historical add-person report still needs the affected member's confirmation.
+
+---
+
 # Hosting status - November 20, 2026, 0.24.2 preparation
 
 The pre-deployment check at 15:18 UTC confirmed 0580ed5 / 0.24.1 live on the existing Starter service, with the original paid Basic-256mb PostgreSQL database available in Virginia. No expiration, replacement or database migration is required. The application uses the provider's expected internal database connection; external access remains closed.

@@ -13,7 +13,7 @@ The production Access and Desk session durations are both seven days. The effect
 
 ## Showing the expiry in Pond Desk
 
-`editor/v2/app.js` (block `expiry:start`…`expiry:end`) computes the end as the earlier valid date of `signedInUntil` and `editorSessionUntil`, shifted by the difference between `serverTime` and the browser clock when the answer arrived. It is set at start and again when Continue adopts a new session. Settings › Your sign-in shows "Signed in until …". During the last 24 hours, and after the end, a reminder band appears at the top of the hosted Desk (not in the local test version, whose session lasts 8 hours and needs no code). The band is checked every minute. If no date can be read, Settings says so and no band appears. Tested by `scripts/front-signin-expiry.test.mjs`.
+`editor/v2/app.js` (block `expiry:start`…`expiry:end`) keeps the end as the earlier valid absolute date of `signedInUntil` and `editorSessionUntil`. The difference between `serverTime` and the browser clock at receipt corrects only the clock used for the countdown and the today/tomorrow labels; it does not shift the displayed expiry. It is set at start and again when Continue adopts a new session. Settings › Your sign-in shows "Signed in until …". During the last 24 hours, and after the end, a reminder band appears at the top of the hosted Desk (not in the local test version, whose session lasts 8 hours and needs no code). The band is checked every minute. If no date can be read, Settings says so and no band appears. Tested by `scripts/front-signin-expiry.test.mjs`.
 
 ## Recovering an edit
 

@@ -2,7 +2,7 @@
 
 The Frog Pond Boys website and Pond Desk, the private content editor. Version A is the pixel presentation on frogpondboys.com. Version B is the modern presentation on b.frogpondboys.com. Both use the same published content and the same private Pond Desk at desk.frogpondboys.com.
 
-Version 0.25.0 repairs expired-session recovery in Pond Desk and keeps version B's frog menus usable after Stop motion. Reconnect in a new tab, return to the existing edit and continue without losing the form. Both designs use the same team content and photos. Version A's rendered pages are unchanged. The original website is preserved on [`archive/original-site`](https://github.com/Lord-Oren/FPB/tree/archive/original-site). A push to main can deploy the application; publish only after the owner approves the reviewed release. See [release notes](docs/RELEASE-0.25.0.md) and the [sign-in contract](docs/DESK-SIGN-IN.md).
+Version 0.26.0 adds a public welcome page at frogpondboys.com/desk and a sign-in expiry reminder inside Pond Desk. The page explains the email-code steps and links to the existing private editor. Settings > Your sign-in displays the earlier server-provided expiry, with a reminder during the final day. A computer clock error is accounted for without changing the actual expiry shown. The public A and B pages are unchanged. This release is prepared locally and has not been deployed. The original website is preserved on [`archive/original-site`](https://github.com/Lord-Oren/FPB/tree/archive/original-site). A push to main can deploy the application; publish only after the owner approves the reviewed release. See [release notes](docs/RELEASE-0.26.0.md) and the [sign-in contract](docs/DESK-SIGN-IN.md).
 
 ## Local development
 
@@ -41,4 +41,4 @@ Pond Desk and its data must remain private. Never publish the editor state, sess
 
 The Site wording backend supports 65 editable strings. The editor screen and both page designs are integrated; see [the API contract](docs/SITE-WORDING.md).
 
-Screen messages and the opt-in operation API are described in [the integration contract](docs/SCREEN-MESSAGES-AND-PROGRESS.md). The readability fixes passed independent review with representative content at four screen widths and in both backgrounds. The owner authorized this release on November 20, 2026; deployment verification is recorded separately from the immutable preparation archive.
+Screen messages and the opt-in operation API are described in [the integration contract](docs/SCREEN-MESSAGES-AND-PROGRESS.md). The readability fixes passed independent review with representative content at four screen widths and in both backgrounds. Those readability changes were previously authorized and published. Version 0.26.0 is a separate local release awaiting approval; any later deployment verification is recorded separately from its immutable preparation archive.

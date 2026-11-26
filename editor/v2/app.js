@@ -4,7 +4,7 @@
 
 const API = '/api/v2';
 const $ = selector => document.querySelector(selector);
-const state = { mode: '', mail: '', token: '', signinEnd: null, space: 'site', section: null, item: null, conversation: null, dirty: false };
+const state = { mode: '', mail: '', token: '', signinEnd: null, signinClockOffset: 0, space: 'site', section: null, item: null, conversation: null, dirty: false };
 
 // ---------- Small DOM helper: text is always set as text, never parsed as HTML ----------
 function h(tag, attrs = {}, ...children) {
@@ -428,14 +428,16 @@ async function trackUpload(path, body, steps) {
 // api:end
 // expiry:start
 // When the next sign-in is needed: the earlier of the verified Access expiry and Pond Desk's own session, both given by
-// the server (GET /session). serverTime corrects a computer clock that is ahead or behind. A missing or unreadable date
-// is never replaced by a guess: then nothing is shown. Kept in memory only.
+// the server (GET /session). Keep that absolute date for display; serverTime only corrects the clock used for
+// the countdown. A missing or unreadable date is never replaced by a guess. Kept in memory only.
 const DAY = 86400000;
-function sessionEnd(session, receivedAt) {
+function sessionEnd(session) {
   const times = [session?.signedInUntil, session?.editorSessionUntil].map(value => typeof value === 'string' ? Date.parse(value) : NaN).filter(Number.isFinite);
-  if (!times.length) return null;
+  return times.length ? Math.min(...times) : null;
+}
+function sessionClockOffset(session, receivedAt) {
   const server = typeof session?.serverTime === 'string' ? Date.parse(session.serverTime) : NaN;
-  return Math.min(...times) - (Number.isFinite(server) ? server - receivedAt : 0);
+  return Number.isFinite(server) ? server - receivedAt : 0;
 }
 function whenText(end, now) {
   const date = new Date(end), time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -454,7 +456,7 @@ function expiryNotice(end, now) {
 // expiry:end
 // The reminder band appears only during the last day (and after the end); the date itself is in Settings › Your sign-in.
 function showExpiry() {
-  const notice = expiryNotice(state.signinEnd, Date.now()), band = $('#expiry-band');
+  const notice = expiryNotice(state.signinEnd, Date.now() + state.signinClockOffset), band = $('#expiry-band');
   // On this computer (test version) a session lasts 8 hours and needs no email code: the date stays in Settings only.
   if (band) { band.hidden = !notice || notice.kind === 'ok' || state.deployment !== 'hosted'; band.textContent = notice && notice.kind !== 'ok' ? notice.text : ''; band.classList.toggle('ended', notice?.kind === 'ended'); }
   const me = $('#me'); if (me) me.title = notice ? `${state.me}\n${notice.text}` : state.me;
@@ -474,7 +476,7 @@ function signInPanel(_kind, unknown = false) {
     done.disabled = false;
     if (!session || typeof session.token !== 'string') { note.textContent = 'You are not signed in yet. Finish signing in in the other tab, then press Continue again.'; return; }
     if (state.me && session.user?.email !== state.me) { note.textContent = 'Sign in with the same email you used in this tab, then continue.'; return; }
-    state.token = session.token; state.signinEnd = sessionEnd(session, Date.now()); showExpiry();
+    state.token = session.token; state.signinEnd = sessionEnd(session); state.signinClockOffset = sessionClockOffset(session, Date.now()); showExpiry();
     box.hidden = true; toast(unknown ? 'Signed in again ✓ The previous result is still unknown. Check the site and its history before trying again.' : 'Signed in again ✓ Your changes are still here: try your last step once more.', { stay: unknown });
   } }, 'I’m signed in — continue');
   box.replaceChildren(h('div', { class: 'panel' },
@@ -504,7 +506,7 @@ function waitingScreen(status) {
 async function start() {
   let session = null, status = 0;
   if (location.protocol !== 'file:') {
-    try { const response = await fetch(API + '/session', { headers: FROM_PAGE, credentials: 'same-origin' }); status = response.status; if (response.ok) { session = await response.json(); state.signinEnd = sessionEnd(session, Date.now()); } }
+    try { const response = await fetch(API + '/session', { headers: FROM_PAGE, credentials: 'same-origin' }); status = response.status; if (response.ok) { session = await response.json(); state.signinEnd = sessionEnd(session); state.signinClockOffset = sessionClockOffset(session, Date.now()); } }
     catch { status = 0; }
   }
   if (session) {
@@ -1059,7 +1061,7 @@ async function openSetting(key, quiet = false) {
         ...people.map(person => h('div', { class: 'person' }, h('span', { text: person.email + (person.me ? ' (you)' : '') }), state.deployment === 'hosted' || person.me || people.length === 1 ? null : h('button', { class: 'btn danger', type: 'button', onclick: writer(async () => { if (!confirm(`Remove access for ${person.email}?`)) return; await call('DELETE', `/people/${encodeURIComponent(person.email)}`); toast('Access removed ✓'); openSetting('people'); }) }, 'Remove'))),
         state.deployment === 'hosted' ? h('p', { text: 'To add or remove a person, ask the site manager: the address must be added to the sign-in list and to the server settings.' }) : h('div', { class: 'person' }, email, h('button', { class: 'btn main', type: 'button', onclick: writer(async () => { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) { toast('This email address does not look right.'); email.focus(); return; } await call('POST', '/people', { email: email.value.trim() }); toast(state.deployment === 'local' ? 'Address added to the list ✓' : 'Access granted ✓'); openSetting('people'); }) }, 'Add')))];
     },
-    signin: async () => { const notice = expiryNotice(state.signinEnd, Date.now()); return [h('div', { class: 'panel' }, h('h3', { text: 'Your sign-in' }),
+    signin: async () => { const notice = expiryNotice(state.signinEnd, Date.now() + state.signinClockOffset); return [h('div', { class: 'panel' }, h('h3', { text: 'Your sign-in' }),
       h('p', { class: notice && notice.kind !== 'ok' ? 'warn' : '', text: notice ? notice.text : 'Pond Desk could not read when your sign-in ends, so no date is shown.' }),
       state.me && state.deployment === 'hosted' ? h('p', { text: `Signed in as ${state.me}.` }) : null,
       h('p', { text: state.deployment === 'hosted' ? 'A sign-in lasts 7 days on this browser. During the last day, a reminder appears at the top of Pond Desk. After that, your next save asks you to sign in again in a new tab: what you typed stays on the page and nothing is sent twice.' : 'Test version on this computer: a session lasts 8 hours, and no email code is needed.' }))]; },
