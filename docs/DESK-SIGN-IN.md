@@ -9,7 +9,11 @@
 - `serverTime`: ISO UTC server clock for calculating an accurate remaining duration.
 - Existing `token`, `user`, deployment and public-site fields remain compatible.
 
-The production Access and Desk session durations are both seven days. The effective next sign-in requirement is the earlier expiry. A page does not extend Access by polling. The next UI release can display the expiry and remind the member within the last day, using serverTime to account for client clock skew. A missing expiry must never be shown as an invented date. Store returned session metadata in memory, not in a public URL or analytics event.
+The production Access and Desk session durations are both seven days. The effective next sign-in requirement is the earlier expiry. A page does not extend Access by polling. A missing expiry must never be shown as an invented date. Store returned session metadata in memory, not in a public URL or analytics event.
+
+## Showing the expiry in Pond Desk
+
+`editor/v2/app.js` (block `expiry:start`…`expiry:end`) computes the end as the earlier valid date of `signedInUntil` and `editorSessionUntil`, shifted by the difference between `serverTime` and the browser clock when the answer arrived. It is set at start and again when Continue adopts a new session. Settings › Your sign-in shows "Signed in until …". During the last 24 hours, and after the end, a reminder band appears at the top of the hosted Desk (not in the local test version, whose session lasts 8 hours and needs no code). The band is checked every minute. If no date can be read, Settings says so and no band appears. Tested by `scripts/front-signin-expiry.test.mjs`.
 
 ## Recovering an edit
 
@@ -21,7 +25,9 @@ The server now records privacy-safe refusals for session, About and media routes
 
 ## Public entry, private application
 
-The reserved public entry is `https://frogpondboys.com/desk` (also `/desk/`). In this release it redirects to `https://desk.frogpondboys.com/v2/`. The welcome UI is a separate upcoming change: replace only this exact route with a data-free page explaining email, one-time code and seven-day access. No Access bypass is added to the private domain. The link destination must stay fixed; do not accept a redirect target from query parameters.
+The public entry is `https://frogpondboys.com/desk` (also `/desk/`). It shows a data-free welcome page in Pond Desk's style: email, one-time code, seven days, and a single "Sign in" link to `https://desk.frogpondboys.com/v2/`, built from the server's own Desk host. The query string is ignored. The page runs no script and has no form; its policy is `default-src 'none'`, with only its inline style allowed by exact hash, images and fonts from itself, `form-action 'none'` and `frame-ancestors 'none'`. No Access bypass is added to the private domain.
+
+The page's fonts are served by three exact public routes copied from Pond Desk's own files: `/desk-fonts/boohong.otf`, `/desk-fonts/nunito-300.woff2` and `/desk-fonts/nunito-700.woff2`.
 
 `https://frogpondboys.com/desk-logo.webp` serves the existing green studio badge for the sign-in page. These exact routes accept GET/HEAD only on public A. All editor assets, APIs and nested paths remain unavailable on public A/B; the origin and Desk stay protected. The router is `hosting/desk-entry.mjs`.
 

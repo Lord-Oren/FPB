@@ -278,3 +278,7 @@ input.text[aria-invalid="true"] { border-color:var(--bad) }
 .cp-frogs { display:grid; grid-template-columns:repeat(3,1fr); border:2px solid var(--ink); box-shadow:3px 3px 0 var(--ink) }
 .cp-frogs i { height:20px; background:var(--aero) } .cp-frogs i + i { background:var(--dandelion); border-left:2px solid var(--ink) } .cp-frogs i:last-child { background:#ecadb0 }
 .cp-pond { background:#003359; border:2px solid var(--ink); margin:0 -4px }
+/* Sign-in reminder (last day before the sign-in ends, then after it ended) and its line in Settings › Your sign-in. */
+.notice-band.expiry { background:var(--dandelion); color:var(--midnight) }
+.notice-band.expiry.ended { background:var(--bad) }
+.panel .warn { color:var(--dandelion); font-weight:700 }

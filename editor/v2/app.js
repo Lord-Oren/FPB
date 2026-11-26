@@ -4,7 +4,7 @@
 
 const API = '/api/v2';
 const $ = selector => document.querySelector(selector);
-const state = { mode: '', mail: '', token: '', space: 'site', section: null, item: null, conversation: null, dirty: false };
+const state = { mode: '', mail: '', token: '', signinEnd: null, space: 'site', section: null, item: null, conversation: null, dirty: false };
 
 // ---------- Small DOM helper: text is always set as text, never parsed as HTML ----------
 function h(tag, attrs = {}, ...children) {
@@ -426,6 +426,40 @@ async function trackUpload(path, body, steps) {
   return answer && typeof answer === 'object' && ACCEPTED in answer ? followJob(path, answer[ACCEPTED], steps) : answer;
 }
 // api:end
+// expiry:start
+// When the next sign-in is needed: the earlier of the verified Access expiry and Pond Desk's own session, both given by
+// the server (GET /session). serverTime corrects a computer clock that is ahead or behind. A missing or unreadable date
+// is never replaced by a guess: then nothing is shown. Kept in memory only.
+const DAY = 86400000;
+function sessionEnd(session, receivedAt) {
+  const times = [session?.signedInUntil, session?.editorSessionUntil].map(value => typeof value === 'string' ? Date.parse(value) : NaN).filter(Number.isFinite);
+  if (!times.length) return null;
+  const server = typeof session?.serverTime === 'string' ? Date.parse(session.serverTime) : NaN;
+  return Math.min(...times) - (Number.isFinite(server) ? server - receivedAt : 0);
+}
+function whenText(end, now) {
+  const date = new Date(end), time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const day = moment => new Date(moment).toDateString();
+  if (day(end) === day(now)) return `today at ${time}`;
+  if (day(end) === day(now + DAY)) return `tomorrow at ${time}`;
+  return `${date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} at ${time}`;
+}
+function expiryNotice(end, now) {
+  if (typeof end !== 'number' || !Number.isFinite(end)) return null;
+  const left = end - now;
+  if (left <= 0) return { kind: 'ended', text: 'Your sign-in has ended. Your next save will ask you to sign in again; what you typed stays on this page.' };
+  if (left <= DAY) return { kind: 'soon', text: `Your sign-in ends ${whenText(end, now)}. Publish what you are working on before then; after that, Pond Desk asks for a new email code.` };
+  return { kind: 'ok', text: `Signed in until ${whenText(end, now)}.` };
+}
+// expiry:end
+// The reminder band appears only during the last day (and after the end); the date itself is in Settings › Your sign-in.
+function showExpiry() {
+  const notice = expiryNotice(state.signinEnd, Date.now()), band = $('#expiry-band');
+  // On this computer (test version) a session lasts 8 hours and needs no email code: the date stays in Settings only.
+  if (band) { band.hidden = !notice || notice.kind === 'ok' || state.deployment !== 'hosted'; band.textContent = notice && notice.kind !== 'ok' ? notice.text : ''; band.classList.toggle('ended', notice?.kind === 'ended'); }
+  const me = $('#me'); if (me) me.title = notice ? `${state.me}\n${notice.text}` : state.me;
+}
+setInterval(showExpiry, 60000);
 // Sign in again without leaving the page: the sign-in opens in a new tab (Cloudflare sends a new code there),
 // and this tab keeps the form as it is. "Continue" checks the sign-in; if Pond Desk's own session had also
 // expired, it takes the new one. Then the person repeats the last step themselves; nothing is resent on its own.
@@ -440,7 +474,7 @@ function signInPanel(_kind, unknown = false) {
     done.disabled = false;
     if (!session || typeof session.token !== 'string') { note.textContent = 'You are not signed in yet. Finish signing in in the other tab, then press Continue again.'; return; }
     if (state.me && session.user?.email !== state.me) { note.textContent = 'Sign in with the same email you used in this tab, then continue.'; return; }
-    state.token = session.token;
+    state.token = session.token; state.signinEnd = sessionEnd(session, Date.now()); showExpiry();
     box.hidden = true; toast(unknown ? 'Signed in again ✓ The previous result is still unknown. Check the site and its history before trying again.' : 'Signed in again ✓ Your changes are still here: try your last step once more.', { stay: unknown });
   } }, 'I’m signed in — continue');
   box.replaceChildren(h('div', { class: 'panel' },
@@ -470,7 +504,7 @@ function waitingScreen(status) {
 async function start() {
   let session = null, status = 0;
   if (location.protocol !== 'file:') {
-    try { const response = await fetch(API + '/session', { headers: FROM_PAGE, credentials: 'same-origin' }); status = response.status; if (response.ok) session = await response.json(); }
+    try { const response = await fetch(API + '/session', { headers: FROM_PAGE, credentials: 'same-origin' }); status = response.status; if (response.ok) { session = await response.json(); state.signinEnd = sessionEnd(session, Date.now()); } }
     catch { status = 0; }
   }
   if (session) {
@@ -483,7 +517,7 @@ async function start() {
     else band.hidden = true;
   } else return waitingScreen(status);
   $('#me').textContent = initials(state.me.split('@')[0].replace(/[._-]/g, ' ') || 'FP');
-  showSpace('site'); void refreshCounts();
+  showExpiry(); showSpace('site'); void refreshCounts();
 }
 async function refreshCounts() {
   try {
@@ -1012,7 +1046,7 @@ async function openConversation(id, box, quiet = false, force = false) {
 function listSettings() {
   $('#list-title').textContent = 'Settings'; $('#search').placeholder = 'Search';
   const body = $('#list-body'); body.replaceChildren();
-  const entries = [['people', 'People', 'Who can sign in'], ['notify', 'Notifications', 'Get an email heads-up'], ['signature', 'Signature', 'Added under your replies'], ['history', 'Site history', 'Go back to an earlier version'], ['archive', 'Deleted', 'Bring back a deleted item'], ['data', 'Your data', 'How long things are kept, and a copy']];
+  const entries = [['people', 'People', 'Who can sign in'], ['signin', 'Your sign-in', 'When you need a new code'], ['notify', 'Notifications', 'Get an email heads-up'], ['signature', 'Signature', 'Added under your replies'], ['history', 'Site history', 'Go back to an earlier version'], ['archive', 'Deleted', 'Bring back a deleted item'], ['data', 'Your data', 'How long things are kept, and a copy']];
   for (const [key, title, hint] of entries) { const row = h('button', { class: 'row', type: 'button', onclick: () => { markCurrent(body, row); openSetting(key); } }, h('span', { class: 'badge', 'aria-hidden': 'true', text: title[0] }), h('span', { class: 'row-text' }, h('b', { text: title }), h('small', { text: hint })), h('span')); body.append(row); }
   body.querySelector('.row').setAttribute('aria-current', 'true'); openSetting('people', true);
 }
@@ -1025,6 +1059,10 @@ async function openSetting(key, quiet = false) {
         ...people.map(person => h('div', { class: 'person' }, h('span', { text: person.email + (person.me ? ' (you)' : '') }), state.deployment === 'hosted' || person.me || people.length === 1 ? null : h('button', { class: 'btn danger', type: 'button', onclick: writer(async () => { if (!confirm(`Remove access for ${person.email}?`)) return; await call('DELETE', `/people/${encodeURIComponent(person.email)}`); toast('Access removed ✓'); openSetting('people'); }) }, 'Remove'))),
         state.deployment === 'hosted' ? h('p', { text: 'To add or remove a person, ask the site manager: the address must be added to the sign-in list and to the server settings.' }) : h('div', { class: 'person' }, email, h('button', { class: 'btn main', type: 'button', onclick: writer(async () => { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) { toast('This email address does not look right.'); email.focus(); return; } await call('POST', '/people', { email: email.value.trim() }); toast(state.deployment === 'local' ? 'Address added to the list ✓' : 'Access granted ✓'); openSetting('people'); }) }, 'Add')))];
     },
+    signin: async () => { const notice = expiryNotice(state.signinEnd, Date.now()); return [h('div', { class: 'panel' }, h('h3', { text: 'Your sign-in' }),
+      h('p', { class: notice && notice.kind !== 'ok' ? 'warn' : '', text: notice ? notice.text : 'Pond Desk could not read when your sign-in ends, so no date is shown.' }),
+      state.me && state.deployment === 'hosted' ? h('p', { text: `Signed in as ${state.me}.` }) : null,
+      h('p', { text: state.deployment === 'hosted' ? 'A sign-in lasts 7 days on this browser. During the last day, a reminder appears at the top of Pond Desk. After that, your next save asks you to sign in again in a new tab: what you typed stays on the page and nothing is sent twice.' : 'Test version on this computer: a session lasts 8 hours, and no email code is needed.' }))]; },
     notify: async () => [h('div', { class: 'panel' }, h('h3', { text: 'Notifications' }), h('p', { text: 'The email only says there is something new, without the content or the résumé.' }), state.mail === 'simulated' ? h('p', { class: 'hint', text: 'Emails are not sent yet: these choices apply once sending is switched on.' }) : null,
       ...[['cv', 'Tell me about a new application'], ['msg', 'Tell me about a new message']].map(([name, label]) => { const box = h('input', { type: 'checkbox' }); box.checked = settings.notifications?.[name] !== false; box.addEventListener('change', () => busy(box, async () => { Object.assign(settings, await call('PUT', '/settings', { ...settings, notifications: { ...settings.notifications, [name]: box.checked } })); toast('Saved ✓'); })); return h('label', { class: 'check' }, box, label); }))],
     signature: async () => { const area = h('textarea', { class: 'text', 'aria-label': 'Signature', maxlength: '300' }); area.value = settings.signature || ''; return [h('div', { class: 'panel' }, h('h3', { text: 'Reply signature' }), area, h('div', { class: 'bar-inline' }, h('button', { class: 'btn main', type: 'button', onclick: writer(async () => { Object.assign(settings, await call('PUT', '/settings', { ...settings, signature: area.value.trim() })); toast('Saved ✓'); }) }, 'Save')))]; },
@@ -1035,7 +1073,7 @@ async function openSetting(key, quiet = false) {
       deleted.conversations.length ? h('div', { class: 'panel' }, h('h3', { text: 'Deleted conversations' }), h('p', { text: 'They are kept until the end of the usual period, then removed for good. Ask the site manager if one must come back.' }), ...deleted.conversations.map(talk => h('div', { class: 'person' }, h('span', { text: `${talk.name} — deleted ${new Date(talk.deletedAt).toLocaleDateString('en-US', { dateStyle: 'medium' })}` })))) : null]; },
     data: async () => [h('div', { class: 'panel' }, h('h3', { text: 'Your data' }), h('p', { text: 'Applications and their résumés are deleted automatically after 12 months, messages after 24 months.' }), h('a', { class: 'btn soft', href: `${API}/export` }, 'Download a copy of the site content'))],
   };
-  const titles = { people: 'People', notify: 'Notifications', signature: 'Signature', history: 'Site history', archive: 'Deleted items', data: 'Your data' };
+  const titles = { people: 'People', signin: 'Your sign-in', notify: 'Notifications', signature: 'Signature', history: 'Site history', archive: 'Deleted items', data: 'Your data' };
   main(topBar({ title: titles[key] }), h('div', { class: 'body' }, ...(await panels[key]())));
   if (quiet) setPane('list');
 }

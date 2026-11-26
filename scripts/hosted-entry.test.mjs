@@ -29,10 +29,25 @@ test('verified sign-in expiry and isolated public Desk entry',async t=>{
   await t.test('expired, forged and service tokens never receive a session',async()=>{
    for(const token of [await sign(1),jwt.slice(0,-8)+'forgedxx',await sign(exp,{type:'service'})])assert.equal((await req(desk,'/api/v2/session',{'Cf-Access-Jwt-Assertion':token})).status,403);
   });
-  await t.test('only the exact public entry redirects to the fixed private Desk',async()=>{
-   for(const path of ['/desk','/desk/','/desk?next=https://untrusted.example']){const res=await req(publicHost,path);assert.equal(res.status,302);assert.equal(res.headers.get('location'),'https://desk.frogpondboys.com/v2/');}
+  await t.test('only the exact public entry shows the welcome page, linking to the fixed private Desk',async()=>{
+   for(const path of ['/desk','/desk/','/desk?next=https://untrusted.example']){
+    const res=await req(publicHost,path);assert.equal(res.status,200,path);assert.match(res.headers.get('content-type'),/^text\/html/);
+    const html=await res.text();const links=[...html.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);
+    assert.deepEqual(links,['https://desk.frogpondboys.com/v2/','/']);assert(!html.includes('untrusted'));
+    assert.match(html,/>Sign in</);assert.match(html,/one-time code/);assert.match(html,/7 days/);assert.match(html,/src="\/desk-logo\.webp"/);
+    assert(!/<script|<form|<iframe|instagram|\son\w+=/i.test(html),'no script, form, frame, handler or Instagram link');
+    const csp=res.headers.get('content-security-policy');assert.match(csp,/default-src 'none'/);assert.match(csp,/frame-ancestors 'none'/);assert.match(csp,/form-action 'none'/);assert(!/script-src|unsafe-inline/.test(csp));
+    const style=html.match(/<style>([\s\S]*?)<\/style>/)[1];const {createHash}=await import('node:crypto');assert(csp.includes(`'sha256-${createHash('sha256').update(style).digest('base64')}'`),'inline style allowed by its exact hash');
+    assert.equal(res.headers.get('cache-control'),'no-store');assert.equal(res.headers.get('x-frame-options'),'DENY');
+   }
+   const head=await req(publicHost,'/desk',{},'HEAD');assert.equal(head.status,200);assert.equal((await head.arrayBuffer()).byteLength,0);
    assert.equal((await req(publicHost,'/desk',{},'POST')).status,404);
    assert.equal((await req('preview.frogpondboys.com','/desk')).status,404);
+  });
+  await t.test('the welcome page fonts are served by exact paths only',async()=>{
+   for(const [path,type] of [['/desk-fonts/boohong.otf','font/otf'],['/desk-fonts/nunito-300.woff2','font/woff2'],['/desk-fonts/nunito-700.woff2','font/woff2']]){const res=await req(publicHost,path);assert.equal(res.status,200,path);assert.equal(res.headers.get('content-type'),type);assert((await res.arrayBuffer()).byteLength>1000);}
+   for(const path of ['/desk-fonts/','/desk-fonts/NunitoSans-latin-900.woff2','/desk-fonts/../api/v2/session','/desk/v2/'])assert.equal((await req(publicHost,path)).status,404,path);
+   assert.equal((await req(publicHost,'/desk-fonts/boohong.otf',{},'POST')).status,404);
   });
   await t.test('the public logo is a real image, without authentication or data',async()=>{
    const res=await req(publicHost,'/desk-logo.webp');assert.equal(res.status,200);assert.equal(res.headers.get('content-type'),'image/webp');assert.equal(Buffer.from(await res.arrayBuffer()).subarray(8,12).toString(),'WEBP');assert.equal((await req(publicHost,'/desk-logo.webp',{},'HEAD')).status,200);

@@ -66,8 +66,8 @@ test('an accepted publication followed by an expired sign-in remains unknown',as
 
 function recoveryPanel({email='owner@example.test',unknown=false}={}){
  const nodes=[],toasts=[],state={token:'expired-token',me:'owner@example.test',dirty:true};
- const context={state,API:'/api/v2',FROM_PAGE:{'X-Requested-With':'XMLHttpRequest'},readJson:JSON.parse,$:()=>null,document:{body:{append(){}}},location:{origin:'https://desk.example'},window:{open(){}},toast:(...args)=>toasts.push(args),fetch:async()=>({ok:true,text:async()=>JSON.stringify({token:'fresh-token',user:{email}})}),h:(tag,attrs={},...children)=>{const node={tag,attrs,children,focus(){},replaceChildren(){}};nodes.push(node);return node;}};
- vm.createContext(context);vm.runInContext(app.slice(app.indexOf('function signInPanel('),app.indexOf('// Reloading or closing')),context);
+ const context={state,API:'/api/v2',FROM_PAGE:{'X-Requested-With':'XMLHttpRequest'},readJson:JSON.parse,$:()=>null,document:{body:{append(){}}},location:{origin:'https://desk.example'},window:{open(){}},showExpiry(){},toast:(...args)=>toasts.push(args),fetch:async()=>({ok:true,text:async()=>JSON.stringify({token:'fresh-token',user:{email}})}),h:(tag,attrs={},...children)=>{const node={tag,attrs,children,focus(){},replaceChildren(){}};nodes.push(node);return node;}};
+ vm.createContext(context);vm.runInContext(app.slice(app.indexOf('// expiry:start'),app.indexOf('// expiry:end')),context);vm.runInContext(app.slice(app.indexOf('function signInPanel('),app.indexOf('// Reloading or closing')),context);
  context.signInPanel('access',unknown);return{state,toasts,continue:()=>nodes.find(n=>n.tag==='button'&&n.children[0]==='I’m signed in — continue').attrs.onclick(),nodes};
 }
 test('reconnecting after Access and Desk expire renews the old tab without resending its edit',async()=>{
